@@ -36,7 +36,7 @@ class DistanceService : LifecycleService() {
         const val ALERT_CM = 20f
 
         /** 推定距離のずれを直す係数。実際より遠く出るなら小さく、近く出るなら大きくする */
-        const val CALIBRATION = 1.0f
+        const val CALIBRATION = 1.15f
 
         private const val CH_MONITOR = "monitor"
         private const val CH_ALERT = "alert"
