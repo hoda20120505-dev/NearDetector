@@ -2,8 +2,7 @@ name: Build APK
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -23,17 +22,18 @@ jobs:
           gradle-version: "8.7"
       - name: Build APK
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [ "${{ github.ref_type }}" != "tag" ]; then VERSION="dev"; fi
+          VERSION="0.${{ github.run_number }}"
           gradle assembleDebug -PappVersionName="$VERSION" -PappVersionCode=${{ github.run_number }}
-          mv app/build/outputs/apk/debug/app-debug.apk "NearDetector-${GITHUB_REF_NAME}.apk"
+          mv app/build/outputs/apk/debug/app-debug.apk "NearDetector-v${VERSION}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: NearDetector-*.apk
+          path: NearDetector-v*.apk
       - name: Create Release
-        if: github.ref_type == 'tag'
+        if: github.ref_name == github.event.repository.default_branch
         uses: softprops/action-gh-release@v2
         with:
-          files: NearDetector-*.apk
+          tag_name: v0.${{ github.run_number }}
+          name: v0.${{ github.run_number }}
+          files: NearDetector-v*.apk
           generate_release_notes: true
