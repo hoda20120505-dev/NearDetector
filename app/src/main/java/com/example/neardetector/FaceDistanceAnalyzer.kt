@@ -1,12 +1,3 @@
-// 依存関係 (app/build.gradle.kts)
-//   implementation("androidx.camera:camera-camera2:1.3.4")
-//   implementation("androidx.camera:camera-lifecycle:1.3.4")
-//   implementation("androidx.camera:camera-view:1.3.4")
-//   implementation("com.google.mlkit:face-detection:16.1.6")
-//
-// AndroidManifest.xml
-//   <uses-permission android:name="android.permission.CAMERA" />
-
 package com.example.neardetector
 
 import androidx.camera.core.ImageAnalysis
@@ -16,14 +7,22 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 
 /**
- * 顔の幅が画像幅に占める割合(ratio)を返す。大きいほど近い。
- * 最初は ratio を画面に表示して、30cm などで実測してしきい値を決める。
+ * インカメラの映像から顔の幅を検出し、顔までの距離(cm)を推定する。
+ * 距離 = 顔の実際の幅 × 焦点距離(px) ÷ 画像上の顔の幅(px)
+ * 顔が見つからなければ null を返す。
  */
 class FaceDistanceAnalyzer(
-    private val thresholdRatio: Float = 0.45f,   // これ以上なら「近い」
-    private val intervalMs: Long = 1000L,        // 検出間隔（電池節約）
-    private val onResult: (ratio: Float?, tooClose: Boolean) -> Unit
+    private val focalLengthMm: Float?,
+    private val sensorWidthMm: Float?,
+    private val intervalMs: Long = 1000L,
+    private val onResult: (distanceCm: Float?) -> Unit
 ) : ImageAnalysis.Analyzer {
+
+    companion object {
+        private const val FACE_WIDTH_CM = 14f
+        // カメラ情報が取れなかったときの仮の値（長辺の画角を約75度と仮定）
+        private const val FALLBACK_DIVISOR = 1.535f
+    }
 
     private val detector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
@@ -42,31 +41,25 @@ class FaceDistanceAnalyzer(
         }
         lastRun = now
 
-        val rotation = imageProxy.imageInfo.rotationDegrees
-        // 回転後の画像の幅
-        val uprightWidth =
-            if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
+        val longSidePx = maxOf(imageProxy.width, imageProxy.height).toFloat()
+        val focalPx =
+            if (focalLengthMm != null && sensorWidthMm != null && sensorWidthMm > 0f) {
+                focalLengthMm * longSidePx / sensorWidthMm
+            } else {
+                longSidePx / FALLBACK_DIVISOR
+            }
 
-        val input = InputImage.fromMediaImage(mediaImage, rotation)
+        val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         detector.process(input)
             .addOnSuccessListener { faces ->
                 val face = faces.maxByOrNull { it.boundingBox.width() }
-                if (face == null) {
-                    onResult(null, false)
+                if (face == null || face.boundingBox.width() <= 0) {
+                    onResult(null)
                 } else {
-                    val ratio = face.boundingBox.width().toFloat() / uprightWidth
-                    onResult(ratio, ratio >= thresholdRatio)
+                    onResult(FACE_WIDTH_CM * focalPx / face.boundingBox.width())
                 }
             }
+            .addOnFailureListener { onResult(null) }
             .addOnCompleteListener { imageProxy.close() }
     }
 }
-
-// 使い方 (Activity 内)
-//   val analysis = ImageAnalysis.Builder()
-//       .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-//       .build()
-//   analysis.setAnalyzer(ContextCompat.getMainExecutor(this),
-//       FaceDistanceAnalyzer { ratio, tooClose -> /* 表示や警告 */ })
-//   cameraProvider.bindToLifecycle(
-//       this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
